@@ -6,6 +6,13 @@ import type {
   ImageTransportFidelity,
 } from "./engines/types.ts";
 
+export type CompressionWorkerUtilityMode =
+  | "estimateTokens"
+  | "estimateInputTokens"
+  | "compressContext";
+
+export type CompressionWorkerJobMode = CompressionMode | CompressionWorkerUtilityMode;
+
 export interface CompressionWorkerOptions {
   model?: string;
   supportsVision?: boolean | null;
@@ -18,16 +25,20 @@ export interface CompressionWorkerOptions {
   config?: CompressionConfig;
   /** Structural-renderer decision made on the main thread; workers have no flag resolver. */
   rtkStructuralRenderersEnabled?: boolean;
+  /** Context compaction options when mode === "compressContext". */
+  maxTokens?: number;
+  reserveTokens?: number;
+  keepLatestImages?: number;
 }
 export interface CompressionWorkerJob {
   id: number;
-  body: Record<string, unknown>;
-  mode: CompressionMode;
+  body: unknown;
+  mode: CompressionWorkerJobMode;
   options?: CompressionWorkerOptions;
 }
-export type CompressionWorkerMessage =
+export type CompressionWorkerMessage<T = CompressionResult> =
   | { id: number; type: "step"; step: StackedCompressionStep }
-  | { id: number; type: "result"; result: CompressionResult }
+  | { id: number; type: "result"; result: T }
   | { id: number; type: "error"; error: string };
 
 function isPlainObject(value: object): value is Record<string, unknown> {
@@ -70,7 +81,7 @@ export function isStrictlySerializable(value: unknown, seen = new Set<object>())
   }
 }
 
-const WORKER_STACK_ENGINES = new Set(["caveman", "rtk", "standard"]);
+const WORKER_STACK_ENGINES = new Set(["caveman", "rtk", "standard", "lite"]);
 export function isCompressionWorkerEligible(
   body: Record<string, unknown>,
   mode: CompressionMode,
@@ -87,7 +98,7 @@ export function isCompressionWorkerEligible(
     if (options?.config?.ultraEngine === "slm" || hasModelPath) return false;
     return isStrictlySerializable({ body, mode, ...(options ? { options } : {}) });
   }
-  if (mode !== "standard" && mode !== "rtk" && mode !== "stacked") return false;
+  if (mode !== "lite" && mode !== "standard" && mode !== "rtk" && mode !== "stacked") return false;
   if (mode === "stacked") {
     const pipeline = options?.config?.stackedPipeline;
     if (!Array.isArray(pipeline) || pipeline.length === 0) return false;

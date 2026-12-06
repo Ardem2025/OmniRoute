@@ -6,9 +6,17 @@ import {
   isStrictlySerializable,
 } from "../../../open-sse/services/compression/compressionWorkerProtocol.ts";
 import {
+  __setCompressionWorkerFactoryForTests,
   closeCompressionWorkerPoolForTests,
+  compressContextOffload,
   CompressionWorkerPool,
+  estimateTokensOffload,
 } from "../../../open-sse/services/compression/compressionWorkerPool.ts";
+import {
+  estimateFinalInputTokenBreakdown,
+  estimateFinalInputTokenBreakdownAsync,
+} from "../../../open-sse/handlers/chatCore/contextEstimation.ts";
+import { compressContext, estimateTokens } from "../../../open-sse/services/contextManager.ts";
 import {
   applyCompression,
   applyCompressionAsync,
@@ -62,7 +70,8 @@ function comparable<T extends { stats: { durationMs?: number; timestamp: number 
 after(() => closeCompressionWorkerPoolForTests());
 
 describe("compression worker eligibility", () => {
-  it("accepts standard, rtk, heuristic ultra, and approved rtk+caveman stacks", () => {
+  it("accepts lite, standard, rtk, heuristic ultra, and approved rtk+caveman stacks", () => {
+    assert.equal(isCompressionWorkerEligible(body, "lite", { config }), true);
     assert.equal(isCompressionWorkerEligible(body, "standard", { config }), true);
     assert.equal(isCompressionWorkerEligible(body, "rtk", { config }), true);
     assert.equal(isCompressionWorkerEligible(body, "stacked", { config }), true);
@@ -82,7 +91,7 @@ describe("compression worker eligibility", () => {
       }),
       false
     );
-    for (const mode of ["off", "lite", "aggressive", "omniglyph"] as const) {
+    for (const mode of ["off", "aggressive", "omniglyph"] as const) {
       assert.equal(isCompressionWorkerEligible(body, mode, { config }), false);
     }
     for (const engine of ["llmlingua", "omniglyph", "ccr", "session-dedup", "ultra"]) {
@@ -307,5 +316,112 @@ describe("compression worker execution", () => {
     await tick;
     assert.equal(ticked, true);
     await jobs;
+  });
+
+  it("runs lite mode in the worker and matches synchronous output", async () => {
+    const liteBody = {
+      model: "gpt-test",
+      messages: [
+        { role: "system", content: "Answer accurately." },
+        { role: "user", content: "Hello\n\n\n\nworld   " },
+        { role: "tool", tool_call_id: "t1", content: "x".repeat(3000) },
+      ],
+    };
+    const liteConfig = { ...config, defaultMode: "lite" } as CompressionConfig;
+    let posted = 0;
+    const originalPostMessage = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args) {
+      posted++;
+      return originalPostMessage.apply(this, args);
+    };
+    try {
+      const sync = applyCompression(liteBody, "lite", { config: liteConfig });
+      const asyncRes = await applyCompressionAsync(liteBody, "lite", { config: liteConfig });
+      assert.deepEqual(comparable(asyncRes), comparable(sync));
+      assert.ok(posted >= 1, "lite mode must be dispatched to a worker thread");
+    } finally {
+      Worker.prototype.postMessage = originalPostMessage;
+    }
+  });
+
+  it("offloads large estimateTokens, compressContext, and estimateInputTokens to worker with threshold bypass and fail-open fallback", async () => {
+    const smallMessages = [{ role: "user", content: "short message" }];
+    const largeMessages = Array.from({ length: 120 }, (_, i) => ({
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `Message ${i}: ` + "payload ".repeat(40),
+    }));
+    const largeBody = {
+      model: "gpt-test",
+      messages: largeMessages,
+      tools: [{ type: "function", function: { name: "t", parameters: {} } }],
+      system: "Be concise.",
+    };
+
+    let posted = 0;
+    const originalPostMessage = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args) {
+      posted++;
+      return originalPostMessage.apply(this, args);
+    };
+    try {
+      // Small payload bypasses worker
+      const smallTokens = await estimateTokensOffload(smallMessages, () =>
+        estimateTokens(smallMessages)
+      );
+      assert.equal(smallTokens, estimateTokens(smallMessages));
+      assert.equal(posted, 0, "small payload must bypass worker");
+
+      // Large payload offloads to worker
+      const offloadedTokens = await estimateTokensOffload(largeMessages, () =>
+        estimateTokens(largeMessages)
+      );
+      assert.equal(offloadedTokens, estimateTokens(largeMessages));
+      assert.ok(posted >= 1, "large estimateTokens must offload to worker");
+
+      const postedBeforeBreakdown = posted;
+      const offloadedBreakdown = await estimateFinalInputTokenBreakdownAsync(largeBody);
+      assert.deepEqual(offloadedBreakdown, estimateFinalInputTokenBreakdown(largeBody));
+      assert.ok(posted > postedBeforeBreakdown, "large estimateInputTokens must offload to worker");
+
+      const postedBeforeCompress = posted;
+      const offloadedCompress = await compressContextOffload(
+        largeBody,
+        { maxTokens: 1500, reserveTokens: 0 },
+        () => compressContext(largeBody, { maxTokens: 1500, reserveTokens: 0 })
+      );
+      assert.deepEqual(
+        offloadedCompress,
+        compressContext(largeBody, { maxTokens: 1500, reserveTokens: 0 })
+      );
+      assert.ok(posted > postedBeforeCompress, "large compressContext must offload to worker");
+    } finally {
+      Worker.prototype.postMessage = originalPostMessage;
+    }
+
+    // Fail-open sync fallback when worker spawn fails
+    await __setCompressionWorkerFactoryForTests(() => {
+      throw new Error("simulated worker spawn failure");
+    });
+    try {
+      const fallbackTokens = await estimateTokensOffload(largeMessages, () =>
+        estimateTokens(largeMessages)
+      );
+      assert.equal(fallbackTokens, estimateTokens(largeMessages));
+
+      const fallbackBreakdown = await estimateFinalInputTokenBreakdownAsync(largeBody);
+      assert.deepEqual(fallbackBreakdown, estimateFinalInputTokenBreakdown(largeBody));
+
+      const fallbackCompress = await compressContextOffload(
+        largeBody,
+        { maxTokens: 1500, reserveTokens: 0 },
+        () => compressContext(largeBody, { maxTokens: 1500, reserveTokens: 0 })
+      );
+      assert.deepEqual(
+        fallbackCompress,
+        compressContext(largeBody, { maxTokens: 1500, reserveTokens: 0 })
+      );
+    } finally {
+      await __setCompressionWorkerFactoryForTests(null);
+    }
   });
 });

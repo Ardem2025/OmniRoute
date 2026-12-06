@@ -447,14 +447,19 @@ function getToolNameFromDef(tool: unknown): string {
 export function injectSkillsWithMetadata(
   options: InjectionOptions
 ): InjectSkillsWithMetadataResult {
-  const contextText = buildContextText(options);
-  const contextTokens = extractTokens(contextText);
-  const backgroundTokens = extractTokens(toLowerText(options.backgroundReason));
   const selectedSkills = skillRegistry.list(options.apiKeyId).filter((s) => {
     const mode = s.mode || (s.enabled ? "on" : "off");
     if (mode === "off") return false;
     return s.enabled;
   });
+
+  if (selectedSkills.length === 0) {
+    log.info("skills.injection.skipped", {
+      apiKeyId: options.apiKeyId,
+      reason: "no_enabled_skills",
+    });
+    return { tools: options.existingTools || [], injectedNames: [] };
+  }
 
   const alwaysOnSkills = selectedSkills.filter((s) => {
     const mode = s.mode || (s.enabled ? "on" : "off");
@@ -466,21 +471,27 @@ export function injectSkillsWithMetadata(
     return mode === "auto";
   });
 
-  const autoSkills = autoCandidates
-    .map((skill) => ({
-      skill,
-      score: scoreAutoSkill(skill, options, contextText, contextTokens, backgroundTokens),
-    }))
-    .filter((entry) => entry.score >= AUTO_MIN_SCORE)
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      const installA = typeof a.skill.installCount === "number" ? a.skill.installCount : 0;
-      const installB = typeof b.skill.installCount === "number" ? b.skill.installCount : 0;
-      if (installB !== installA) return installB - installA;
-      return a.skill.name.localeCompare(b.skill.name);
-    })
-    .slice(0, AUTO_MAX_SKILLS)
-    .map((entry) => entry.skill);
+  let autoSkills: Skill[] = [];
+  if (autoCandidates.length > 0) {
+    const contextText = buildContextText(options);
+    const contextTokens = extractTokens(contextText);
+    const backgroundTokens = extractTokens(toLowerText(options.backgroundReason));
+    autoSkills = autoCandidates
+      .map((skill) => ({
+        skill,
+        score: scoreAutoSkill(skill, options, contextText, contextTokens, backgroundTokens),
+      }))
+      .filter((entry) => entry.score >= AUTO_MIN_SCORE)
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        const installA = typeof a.skill.installCount === "number" ? a.skill.installCount : 0;
+        const installB = typeof b.skill.installCount === "number" ? b.skill.installCount : 0;
+        if (installB !== installA) return installB - installA;
+        return a.skill.name.localeCompare(b.skill.name);
+      })
+      .slice(0, AUTO_MAX_SKILLS)
+      .map((entry) => entry.skill);
+  }
 
   const skills = [...alwaysOnSkills, ...autoSkills];
 

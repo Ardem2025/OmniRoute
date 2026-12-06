@@ -775,8 +775,10 @@ export async function cleanupExpiredLogs() {
   let trimmedCallLogs = 0;
   let trimmedProxyLogs = 0;
 
+  const { deleteFromTableBeforeInBatches, deleteWholeDaysBefore, tableExists } =
+    await import("../db/cleanup/usagePurge");
+
   try {
-    const { tableExists, deleteWholeDaysBefore } = await import("../db/cleanup/usagePurge");
     if (tableExists("usage_history")) {
       // This pass runs at boot, before the periodic retention job, and the rows it
       // removes are the only source daily_usage_summary and daily_team_usage_summary
@@ -821,29 +823,37 @@ export async function cleanupExpiredLogs() {
   }
 
   try {
-    const r3 = db.prepare("DELETE FROM proxy_logs WHERE timestamp < ?").run(callCutoff);
-    deletedProxyLogs = r3.changes;
+    deletedProxyLogs = await deleteFromTableBeforeInBatches(
+      { table: "proxy_logs", column: "timestamp", cutoff: "iso" },
+      callCutoff
+    );
   } catch {
     /* table may not exist */
   }
 
   try {
-    const r4 = db.prepare("DELETE FROM request_detail_logs WHERE timestamp < ?").run(callCutoff);
-    deletedRequestDetailLogs = r4.changes;
+    deletedRequestDetailLogs = await deleteFromTableBeforeInBatches(
+      { table: "request_detail_logs", column: "timestamp", cutoff: "iso" },
+      callCutoff
+    );
   } catch {
     /* legacy table may not exist */
   }
 
   try {
-    const r5 = db.prepare("DELETE FROM audit_log WHERE timestamp < ?").run(appCutoff);
-    deletedAuditLogs = r5.changes;
+    deletedAuditLogs = await deleteFromTableBeforeInBatches(
+      { table: "audit_log", column: "timestamp", cutoff: "iso" },
+      appCutoff
+    );
   } catch {
     /* table may not exist */
   }
 
   try {
-    const r6 = db.prepare("DELETE FROM mcp_tool_audit WHERE created_at < ?").run(mcpCutoff);
-    deletedMcpAuditLogs = r6.changes;
+    deletedMcpAuditLogs = await deleteFromTableBeforeInBatches(
+      { table: "mcp_tool_audit", column: "created_at", cutoff: "iso" },
+      mcpCutoff
+    );
   } catch {
     /* table may not exist */
   }
@@ -877,6 +887,7 @@ export async function cleanupExpiredLogs() {
         trimmedProxyLogs += trimmed.changes;
         currentProxyCount.cnt -= trimmed.changes;
         if (trimmed.changes === 0) break;
+        await new Promise<void>((resolve) => setImmediate(resolve));
       }
     } catch {
       /* best effort */

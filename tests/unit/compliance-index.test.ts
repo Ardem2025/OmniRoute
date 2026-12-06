@@ -395,3 +395,35 @@ test("cleanupExpiredLogs never splits a day between the boot pass and the next r
     .get() as { n: number };
   assert.equal(summary.n, 2, "both requests of the split day stay in the summary");
 });
+
+test("cleanupExpiredLogs deletes 25,000+ stale proxy_logs rows in 10k batches and yields event loop", async () => {
+  compliance.initAuditLog();
+  const db = core.getDbInstance();
+  const oldCallTs = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+  const freshTs = new Date().toISOString();
+
+  const insertProxy = db.prepare(
+    "INSERT INTO proxy_logs (id, timestamp, status, proxy_type) VALUES (?, ?, ?, ?)"
+  );
+  db.transaction(() => {
+    for (let i = 0; i < 25_000; i++) {
+      insertProxy.run(`proxy-stale-${i}`, oldCallTs, "ok", "http");
+    }
+    insertProxy.run("proxy-fresh-keep", freshTs, "ok", "http");
+  })();
+
+  let timerTicks = 0;
+  const interval = setInterval(() => {
+    timerTicks += 1;
+  }, 1);
+  try {
+    const result = await compliance.cleanupExpiredLogs();
+    assert.equal(result.deletedProxyLogs, 25_000);
+    const remaining = (db.prepare("SELECT COUNT(*) as cnt FROM proxy_logs").get() as { cnt: number })
+      .cnt;
+    assert.equal(remaining, 1);
+    assert.ok(timerTicks >= 1, `expected event loop timer ticks between 10k batches, got ${timerTicks}`);
+  } finally {
+    clearInterval(interval);
+  }
+});
