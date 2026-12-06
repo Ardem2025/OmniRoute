@@ -1379,7 +1379,10 @@ export async function syncAllProviderLimits(
   caches: Record<string, ProviderLimitsCacheEntry>;
   errors: Record<string, string>;
 }> {
-  const { source = "manual", concurrency = 5 } = options;
+  const {
+    source = "manual",
+    concurrency = parseInt(process.env.PROVIDER_LIMITS_CONCURRENCY || "8", 10),
+  } = options;
   const connectionRows = (await getProviderConnections({
     isActive: true,
   })) as unknown as ProviderConnectionLike[];
