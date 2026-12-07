@@ -363,13 +363,14 @@ export async function runStreamingTail(deps: StreamingTailDeps) {
   if (stream && providerResponse.ok && providerResponse.body) {
     let flushEmptyRetryArmed = false;
     try {
-      // #20092: post-tool continuations arm the retry by default — an empty
-      // continuation silently breaks an agentic loop, and the probe cost only
-      // lands on turns that already carry submitted tool results.
+      // #20092: post-tool continuations arm the retry only when opted in via
+      // `FLUSH_EMPTY_RETRY_ON_TOOL_CALLS` (default off so incremental streaming
+      // including reasoning/thought chunks is preserved on post-tool turns).
       // A custom JSON business call may already have taken effect: an empty reply is final.
       flushEmptyRetryArmed =
         (isRegisteredFeatureFlagEnabled("FLUSH_EMPTY_RETRY_ENABLED") ||
-          requestFollowsToolCalls(body)) &&
+          (isRegisteredFeatureFlagEnabled("FLUSH_EMPTY_RETRY_ON_TOOL_CALLS") &&
+            requestFollowsToolCalls(body))) &&
         !isCustomJsonProviderData(credentials?.providerSpecificData);
     } catch {
       flushEmptyRetryArmed = false;
