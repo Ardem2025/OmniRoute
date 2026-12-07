@@ -718,8 +718,16 @@ export async function getRuntimeProviderProfile(provider: string | null | undefi
 
 // ─── Per-Model Lockout Tracking ─────────────────────────────────────────────
 // In-memory map: "provider:connectionId:model" → { reason, until, lockedAt }
-const modelLockouts = new Map<string, ModelLockoutEntry>();
-const modelFailureState = new Map<string, ModelFailureState>();
+const globalLockoutStore = globalThis as typeof globalThis & {
+  __omnirouteModelLockouts?: Map<string, ModelLockoutEntry>;
+  __omnirouteModelFailureState?: Map<string, ModelFailureState>;
+};
+const modelLockouts =
+  globalLockoutStore.__omnirouteModelLockouts ||
+  (globalLockoutStore.__omnirouteModelLockouts = new Map<string, ModelLockoutEntry>());
+const modelFailureState =
+  globalLockoutStore.__omnirouteModelFailureState ||
+  (globalLockoutStore.__omnirouteModelFailureState = new Map<string, ModelFailureState>());
 
 // Aliases (e.g. "cx" → "codex") must share lockout state with their canonical
 // provider, otherwise a model locked via one spelling stays routable via the other.
