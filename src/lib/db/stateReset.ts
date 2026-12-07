@@ -28,3 +28,13 @@ export function resetAllDbModuleState() {
     }
   }
 }
+
+let quotaDisplaySnapshotsVersion = 0;
+
+export function getQuotaDisplaySnapshotsVersion(): number {
+  return quotaDisplaySnapshotsVersion;
+}
+
+export function bumpQuotaDisplaySnapshotsVersion(): void {
+  quotaDisplaySnapshotsVersion++;
+}

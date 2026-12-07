@@ -13,6 +13,7 @@
  */
 
 import { registerSettingsReader } from "@omniroute/open-sse/utils/registeredSettingsReader.ts";
+import { bumpQuotaDisplaySnapshotsVersion } from "./stateReset";
 type CacheEntry<T> = {
   value: T;
   expiresAt: number;
@@ -414,6 +415,7 @@ export function invalidateDbCache(
     } else {
       connectionByIdCache.invalidate();
     }
+    bumpQuotaDisplaySnapshotsVersion();
   }
   if (!scope || scope === "nodes") nodesCache.invalidate();
   if (!scope || scope === "combos") combosCacheVersion++;

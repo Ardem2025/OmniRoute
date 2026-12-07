@@ -509,6 +509,7 @@ const SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_quota_snapshots_provider_time ON quota_snapshots(provider, created_at);
   CREATE INDEX IF NOT EXISTS idx_quota_snapshots_connection_time ON quota_snapshots(connection_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_quota_snapshots_created_at ON quota_snapshots(created_at);
+  CREATE INDEX IF NOT EXISTS idx_quota_snapshots_display_cover ON quota_snapshots(provider, connection_id, window_key, created_at DESC, id DESC, remaining_percentage, next_reset_at, raw_data);
 
   -- Key Templates are secret-free policy snapshots copied into independent keys.
   CREATE TABLE IF NOT EXISTS key_templates (

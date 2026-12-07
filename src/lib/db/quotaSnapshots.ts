@@ -5,6 +5,7 @@ import {
   liftCodexScopeCooldownOnHeadroom,
 } from "./providers/codexAccountState";
 import { isCodexSparkQuotaKey } from "@omniroute/open-sse/config/codexQuotaScopes";
+import { invalidateQuotaDisplaySnapshotsCache } from "./quotaDisplaySnapshots";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -50,6 +51,8 @@ export function saveQuotaSnapshot(snapshot: Omit<QuotaSnapshotRow, "id" | "creat
     }
     throw err;
   }
+
+  invalidateQuotaDisplaySnapshotsCache();
 
   // #12860: When a new snapshot demonstrates headroom on a Codex connection,
   // lift any fallback-sourced scope cooldown parked by quota preflight.
@@ -357,6 +360,9 @@ export async function cleanupOldSnapshots(
       deleted += batch;
       if (batch < batchSize) break;
       await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    if (deleted > 0) {
+      invalidateQuotaDisplaySnapshotsCache();
     }
     lastCleanupAt = now;
     return deleted;
