@@ -56,6 +56,24 @@ test("accountFallback shares modelLockouts and modelFailureState via globalThis"
   );
 });
 
+type QuotaGroupWindow = {
+  quotaSource?: string;
+  remainingPercentage?: number;
+};
+
+type QuotaGroupEntry = {
+  id?: string;
+  models?: string[];
+  windows?: {
+    weekly?: QuotaGroupWindow;
+    session?: QuotaGroupWindow;
+  };
+};
+
+type ProviderSpecificDataWithLocks = {
+  antigravityFamilyRateLimitedUntil?: Record<string, string>;
+};
+
 test("getAntigravityUsage preserves gemini_4_argon and additively synthesizes missing quotaGroups", async () => {
   const resetTime = "2026-12-10T00:00:00Z";
   await withMockedFetch(
@@ -121,7 +139,7 @@ test("getAntigravityUsage preserves gemini_4_argon and additively synthesizes mi
         { forceRefresh: true }
       );
       assert.ok(Array.isArray(usage.quotaGroups));
-      const groups = usage.quotaGroups as Array<Record<string, any>>;
+      const groups = usage.quotaGroups as QuotaGroupEntry[];
       assert.equal(groups.length, 3);
 
       const argon = groups.find((g) => g.id === "gemini_4_argon");
@@ -187,7 +205,7 @@ test("getAntigravityUsage synthesizes gemini_4_argon only when argon models exis
         "conn-no-argon-1",
         { forceRefresh: true }
       );
-      const groups = usage.quotaGroups as Array<Record<string, any>>;
+      const groups = usage.quotaGroups as QuotaGroupEntry[];
       assert.deepEqual(
         groups.map((g) => g.id),
         ["gemini", "claude_gpt"]
@@ -249,19 +267,24 @@ test("clearRecoveredAntigravityFamilyLocks clears recovered gemini/argon locks w
     accountFallback.lockModel("antigravity", id, "gemini-4-argon-medium", RateLimitReason.QUOTA_EXHAUSTED, 600_000);
     accountFallback.lockExactModel("antigravity", id, "gemini-3-pro", RateLimitReason.SERVER_ERROR, 600_000);
 
-    const updated = await providerLimits.clearRecoveredAntigravityFamilyLocks(created as any, {
-      quotas: {
-        "gemini-3-flash": { remainingPercentage: 80 },
-        "claude-sonnet-4-5": { remainingPercentage: 0 },
-        "gemini-4-argon-medium": { remainingPercentage: 50 },
-      },
-    });
+    const updated = await providerLimits.clearRecoveredAntigravityFamilyLocks(
+      created as Parameters<typeof providerLimits.clearRecoveredAntigravityFamilyLocks>[0],
+      {
+        quotas: {
+          "gemini-3-flash": { remainingPercentage: 80 },
+          "claude-sonnet-4-5": { remainingPercentage: 0 },
+          "gemini-4-argon-medium": { remainingPercentage: 50 },
+        },
+      }
+    );
 
-    const updatedLocks = (updated.providerSpecificData as Record<string, any>)
+    const updatedLocks = (updated.providerSpecificData as ProviderSpecificDataWithLocks | undefined)
       ?.antigravityFamilyRateLimitedUntil;
     assert.deepEqual(updatedLocks, { claude: future });
 
-    const persisted = (await providersDb.getProviderConnectionById(id)) as Record<string, any>;
+    const persisted = (await providersDb.getProviderConnectionById(id)) as {
+      providerSpecificData?: ProviderSpecificDataWithLocks;
+    };
     assert.deepEqual(persisted.providerSpecificData?.antigravityFamilyRateLimitedUntil, {
       claude: future,
     });
@@ -341,7 +364,7 @@ test("fetchLiveProviderLimits forces forceRefresh when antigravityFamilyRateLimi
         // First call populates the 60s cache with 0% (lock stays active).
         const first = await providerLimits.fetchLiveProviderLimits(id);
         assert.equal(
-          (first.connection.providerSpecificData as Record<string, any>)
+          (first.connection.providerSpecificData as ProviderSpecificDataWithLocks | undefined)
             ?.antigravityFamilyRateLimitedUntil?.gemini,
           future
         );
@@ -351,7 +374,7 @@ test("fetchLiveProviderLimits forces forceRefresh when antigravityFamilyRateLimi
         const second = await providerLimits.fetchLiveProviderLimits(id);
         assert.equal(callCount, 2, "active family lock must force live refresh bypassing 60s cache");
         assert.equal(
-          (second.connection.providerSpecificData as Record<string, any>)
+          (second.connection.providerSpecificData as ProviderSpecificDataWithLocks | undefined)
             ?.antigravityFamilyRateLimitedUntil,
           undefined
         );

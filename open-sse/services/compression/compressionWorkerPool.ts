@@ -136,7 +136,7 @@ function isWorkerOutOfMemory(error: unknown): boolean {
 }
 interface PendingJob extends CompressionWorkerJob {
   originalBody: unknown;
-  resolve: (result: any) => void;
+  resolve: (result: unknown) => void;
   // #13145: a worker failure must be reportable to the caller. Without a reject path the
   // pool could only degrade to `unchanged(...)`, which silently disabled compression for
   // the whole request while every layer above still believed the plan had been applied.
@@ -224,7 +224,7 @@ export class CompressionWorkerPool {
         mode,
         options,
         originalBody: body,
-        resolve,
+        resolve: resolve as (result: unknown) => void,
         reject,
         onEngineStep,
       });
