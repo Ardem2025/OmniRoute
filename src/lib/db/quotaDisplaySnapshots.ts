@@ -1,5 +1,6 @@
 import { getDbInstance, isBuildPhase, isCloud } from "./core";
 import {
+  bumpAvailabilityCacheVersion,
   bumpQuotaDisplaySnapshotsVersion,
   getQuotaDisplaySnapshotsVersion,
   registerDbStateResetter,
@@ -26,6 +27,7 @@ let quotaDisplaySnapshotsCache = new WeakMap<object, QuotaDisplaySnapshotsCacheE
 
 export function invalidateQuotaDisplaySnapshotsCache(): void {
   bumpQuotaDisplaySnapshotsVersion();
+  bumpAvailabilityCacheVersion();
   quotaDisplaySnapshotsCache = new WeakMap<object, QuotaDisplaySnapshotsCacheEntry>();
 }
 

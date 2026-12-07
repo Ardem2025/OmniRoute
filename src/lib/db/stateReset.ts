@@ -27,6 +27,7 @@ export function resetAllDbModuleState() {
       console.warn("[DB] Failed to reset module state:", error);
     }
   }
+  bumpAvailabilityCacheVersion();
 }
 
 let quotaDisplaySnapshotsVersion = 0;
@@ -37,4 +38,14 @@ export function getQuotaDisplaySnapshotsVersion(): number {
 
 export function bumpQuotaDisplaySnapshotsVersion(): void {
   quotaDisplaySnapshotsVersion++;
+}
+
+let availabilityCacheVersion = 0;
+
+export function getAvailabilityCacheVersion(): number {
+  return availabilityCacheVersion;
+}
+
+export function bumpAvailabilityCacheVersion(): void {
+  availabilityCacheVersion++;
 }
