@@ -404,14 +404,14 @@ export async function handleRoundRobinCombo({
   // call — so sessionless RR combos rotated every turn, busting the upstream prompt-cache.
   // Reuse the SAME mechanism: start the rotation at the conversation's sticky connection
   // (the loop still falls through to the other targets on failure → failover preserved).
-  // #6168: honor the session-stickiness opt-out here too, otherwise round-robin would
+  // #6168 / Fleet P-9: honor the session-stickiness opt-out here too, otherwise round-robin would
   // still pin the conversation even when the flag is set. Per-combo `config` overrides
-  // the global `settings.disableSessionStickiness` fallback (default false).
+  // the global `settings.disableSessionStickiness` fallback (default true).
   const disableSessionStickiness = resolveDisableSessionStickiness(
     config as Record<string, unknown> | null | undefined,
     settings as Record<string, unknown> | null | undefined
   );
-  const rrAffinityEnabled = settings?.promptCacheAffinityEnabled !== false;
+  const rrAffinityEnabled = settings?.promptCacheAffinityEnabled === true;
   if (rrAffinityEnabled && resolvePromptCacheAffinityKey(body)) {
     filteredTargets = await expandPromptCacheAffinityTargets(filteredTargets);
     modelCount = filteredTargets.length;

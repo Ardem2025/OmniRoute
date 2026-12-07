@@ -221,29 +221,41 @@ test("round-robin spans connection-expanded targets while prompt-cache affinity 
   for (const id of ids) assert.ok(served.includes(id), `connection ${id} must be hit`);
 });
 
-test("getSettings falls back to databaseSettings namespace for promptCacheAffinityEnabled (#20191)", async () => {
+test("getSettings defaults promptCacheAffinityEnabled to false (Fleet P-10) and falls back to databaseSettings (#20191)", async () => {
   const db = dbCore.getDbInstance();
 
-  // Initially default is true
+  // Initially default is false (Fleet P-10)
   const initialSettings = await getSettings();
-  assert.equal(initialSettings.promptCacheAffinityEnabled, true);
+  assert.equal(initialSettings.promptCacheAffinityEnabled, false);
 
-  // Write promptCacheAffinityEnabled: false to databaseSettings namespace
+  // Write promptCacheAffinityEnabled: true to databaseSettings namespace (explicit opt-in)
   db.prepare(
-    "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES ('databaseSettings', 'promptCacheAffinityEnabled', 'false')"
+    "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES ('databaseSettings', 'promptCacheAffinityEnabled', 'true')"
   ).run();
 
   const settingsFromDbNamespace = await getSettings();
-  assert.equal(settingsFromDbNamespace.promptCacheAffinityEnabled, false);
+  assert.equal(settingsFromDbNamespace.promptCacheAffinityEnabled, true);
 
   // When settings namespace has an explicit value, it overrides databaseSettings
   db.prepare(
-    "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES ('settings', 'promptCacheAffinityEnabled', 'true')"
+    "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES ('settings', 'promptCacheAffinityEnabled', 'false')"
   ).run();
 
   const overriddenSettings = await getSettings();
-  assert.equal(overriddenSettings.promptCacheAffinityEnabled, true);
+  assert.equal(overriddenSettings.promptCacheAffinityEnabled, false);
 
   // Clean up key_value rows
   db.prepare("DELETE FROM key_value WHERE key = 'promptCacheAffinityEnabled'").run();
+});
+
+test("round-robin disables prompt-cache affinity by default when settings omit promptCacheAffinityEnabled (Fleet P-10)", async () => {
+  const combo = makeRRCombo("rr-affinity-default-off-test", 1);
+  const served: string[] = [];
+
+  for (let i = 0; i < 3; i++) {
+    const conn = await dispatchWithPrefix(combo, "Shared system prompt", `User query ${i}`, {});
+    served.push(conn);
+  }
+
+  assert.deepEqual(served, ["conn-A", "conn-B", "conn-C"]);
 });

@@ -8,17 +8,17 @@
  *     resolver used at BOTH call sites in open-sse/services/combo.ts:
  *       per-combo config.disableSessionStickiness (boolean)
  *         → global settings.disableSessionStickiness (boolean)
- *         → default false.
+ *         → default true (Fleet P-9).
  *  2. The GATE behavior — the exact ternary combo.ts uses at both the main
  *     dispatch loop (combo.ts ~1078) and the round-robin handler (combo.ts ~2404):
  *       const disable = resolveDisableSessionStickiness(config, settings);
  *       const result = disable
  *         ? { targets, messageHash: null, stuck: false }
  *         : await applySessionStickiness(targets, messages);
- *     With the flag ON, applySessionStickiness must NOT run (targets left as-is,
- *     stuck:false, messageHash:null → recordStickyBinding write-back is skipped)
- *     EVEN THOUGH a healthy sticky binding exists. With the flag OFF/absent the
- *     conversation still pins to its sticky connection (#3825 preserved).
+ *     With the flag ON (or unset under Fleet P-9), applySessionStickiness must NOT run
+ *     (targets left as-is, stuck:false, messageHash:null → recordStickyBinding write-back
+ *     is skipped) EVEN THOUGH a healthy sticky binding exists. With explicit false
+ *     opt-in, the conversation still pins to its sticky connection (#3825 preserved).
  *
  * Saturation is injected via __setStickinessHeadroomFetcherForTests — no network,
  * no DB, fully deterministic.
@@ -90,10 +90,10 @@ test.after(() => {
 
 // ─── resolveDisableSessionStickiness (production resolver) ────────────────────
 
-test("resolver: default false when neither config nor settings set it", () => {
-  assert.equal(resolveDisableSessionStickiness({}, {}), false);
-  assert.equal(resolveDisableSessionStickiness(null, null), false);
-  assert.equal(resolveDisableSessionStickiness(undefined, undefined), false);
+test("resolver: default true when neither config nor settings set it (Fleet P-9)", () => {
+  assert.equal(resolveDisableSessionStickiness({}, {}), true);
+  assert.equal(resolveDisableSessionStickiness(null, null), true);
+  assert.equal(resolveDisableSessionStickiness(undefined, undefined), true);
 });
 
 test("resolver: global settings fallback (AC #3 global on)", () => {
@@ -194,9 +194,9 @@ test("flag ON (global settings): identical first message fans out to distinct ta
   );
 });
 
-// ─── Regression: flag OFF/absent preserves #3825 stickiness ───────────────────
+// ─── Regression: explicit false opt-in preserves #3825 stickiness ─────────────
 
-test("flag OFF/absent: identical first message still pins to the same target (#3825 preserved)", async () => {
+test("flag absent: default path bypasses stickiness (Fleet P-9)", async () => {
   const targets = [makeTarget("conn-A"), makeTarget("conn-B"), makeTarget("conn-C")];
   const messages = [{ role: "user", content: "identical first message" }];
   const hash = deriveMessageHash(messages)!;
@@ -204,9 +204,35 @@ test("flag OFF/absent: identical first message still pins to the same target (#3
 
   const observe = { called: 0 };
   const r1 = await gatedStickiness(targets, messages, {}, {}, observe);
-  const r2 = await gatedStickiness(targets, messages, {}, {}, observe);
 
-  assert.equal(observe.called, 2, "applySessionStickiness runs on the default path");
+  assert.equal(observe.called, 0, "applySessionStickiness is bypassed by default under Fleet P-9");
+  assert.equal(r1.stuck, false);
+  assert.equal(r1.targets[0].connectionId, "conn-A");
+});
+
+test("flag explicit false (global settings): identical first message still pins to the same target (#3825 opt-in)", async () => {
+  const targets = [makeTarget("conn-A"), makeTarget("conn-B"), makeTarget("conn-C")];
+  const messages = [{ role: "user", content: "identical first message" }];
+  const hash = deriveMessageHash(messages)!;
+  recordStickyBinding(hash, "conn-C");
+
+  const observe = { called: 0 };
+  const r1 = await gatedStickiness(
+    targets,
+    messages,
+    {},
+    { disableSessionStickiness: false },
+    observe
+  );
+  const r2 = await gatedStickiness(
+    targets,
+    messages,
+    {},
+    { disableSessionStickiness: false },
+    observe
+  );
+
+  assert.equal(observe.called, 2, "applySessionStickiness runs when explicitly opted in");
   assert.ok(r1.stuck, "first request pins to sticky connection");
   assert.ok(r2.stuck, "second request stays pinned");
   assert.equal(r1.targets[0].connectionId, "conn-C");

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveStreamReadinessTimeout } from "../../open-sse/utils/streamReadinessPolicy.ts";
+import {
+  DEFAULT_STREAM_READINESS_TIMEOUT_MS,
+  getUpstreamTimeoutConfig,
+} from "../../src/shared/utils/runtimeTimeouts.ts";
 
 function items(count: number): Array<{ role: string; content: string }> {
   return Array.from({ length: count }, (_, index) => ({
@@ -459,4 +463,19 @@ test("does NOT bump small Codex GPT-6.x requests without a high effort tier", ()
 
   assert.equal(result.timeoutMs, 80_000);
   assert.deepEqual(result.reasons, ["base"]);
+});
+
+test("Fleet default STREAM_READINESS_TIMEOUT_MS is 120_000ms (>= 120000)", () => {
+  assert.equal(DEFAULT_STREAM_READINESS_TIMEOUT_MS, 120_000);
+  assert.ok(DEFAULT_STREAM_READINESS_TIMEOUT_MS >= 120_000);
+  const resolved = getUpstreamTimeoutConfig({});
+  assert.equal(resolved.streamReadinessTimeoutMs, 120_000);
+
+  const small = resolveStreamReadinessTimeout({
+    baseTimeoutMs: DEFAULT_STREAM_READINESS_TIMEOUT_MS,
+    provider: "codex",
+    model: "gpt-5.5",
+    body: { input: items(3), tools: tools(2) },
+  });
+  assert.equal(small.timeoutMs, 120_000);
 });

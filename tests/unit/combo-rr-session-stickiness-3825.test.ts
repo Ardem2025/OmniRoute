@@ -69,7 +69,8 @@ function rrCombo(name: string) {
 
 async function dispatchConnection(
   combo: Record<string, unknown>,
-  firstMessage: string
+  firstMessage: string,
+  settings: Record<string, unknown> = { disableSessionStickiness: false }
 ): Promise<string> {
   let conn = "?";
   await handleComboChat({
@@ -79,7 +80,7 @@ async function dispatchConnection(
     isModelAvailable: async () => true,
     relayOptions: undefined,
     signal: undefined,
-    settings: {},
+    settings,
     log: makeLog(),
     handleSingleModel: async (
       _b: unknown,
@@ -140,4 +141,13 @@ test("round-robin: DISTINCT conversations still spread across connections on tur
     Object.keys(hist).length > 1,
     `distinct conversations must spread across connections, got: ${JSON.stringify(hist)}`
   );
+});
+
+test("round-robin: default settings ({}) disable session stickiness and rotate across turns (Fleet P-9)", async () => {
+  const combo = rrCombo("rr-default-no-stick");
+  const conns: string[] = [];
+  for (let turn = 0; turn < 3; turn++) {
+    conns.push(await dispatchConnection(combo, "Same first message across turns.", {}));
+  }
+  assert.deepEqual(conns, ["conn-A", "conn-B", "conn-C"]);
 });

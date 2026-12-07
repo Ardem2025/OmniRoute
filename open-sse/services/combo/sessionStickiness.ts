@@ -471,15 +471,12 @@ export function clearAllStickyBindings(): void {
 }
 
 /**
- * #6168: resolve the session-stickiness opt-out for a combo request.
+ * #6168 / Fleet P-9: resolve the session-stickiness opt-out for a combo request.
  *
  * Precedence (mirrors the `stickyRoundRobinLimit` resolution in combo.ts):
  *   per-combo `config.disableSessionStickiness` (boolean) →
  *   global `settings.disableSessionStickiness` (boolean) →
- *   default `false`.
- *
- * Default `false` preserves the #3825 prompt-cache/504 fix — only an explicit
- * `true` at either level disables stickiness.
+ *   default `true` (fleet default: session stickiness disabled unless explicitly opted in).
  */
 export function resolveDisableSessionStickiness(
   config: Record<string, unknown> | null | undefined,
@@ -487,7 +484,9 @@ export function resolveDisableSessionStickiness(
 ): boolean {
   const perCombo = config?.disableSessionStickiness;
   if (typeof perCombo === "boolean") return perCombo;
-  return settings?.disableSessionStickiness === true;
+  const globalSetting = settings?.disableSessionStickiness;
+  if (typeof globalSetting === "boolean") return globalSetting;
+  return true;
 }
 
 // ─── Core: apply stickiness to an ordered target list ────────────────────────

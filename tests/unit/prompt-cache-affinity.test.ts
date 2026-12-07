@@ -207,3 +207,16 @@ test("foreign OAuth session softly redirects cache affinity while the same sessi
   release();
   _clearOAuthSessionOccupancyForTest();
 });
+
+test("prompt-cache affinity stays disabled when enabled=false (Fleet P-10 opt-in model)", () => {
+  const targets = [target("step-a", "account-a"), target("step-b", "account-b")];
+  const body = { prompt_cache_key: "stable-opt-in-key" };
+  const disabled = applyPromptCacheAffinity([...targets].reverse(), body, false);
+  assert.equal(disabled.applied, false);
+  assert.deepEqual(
+    disabled.targets.map((item) => item.connectionId),
+    ["account-b", "account-a"]
+  );
+  const enabled = applyPromptCacheAffinity([...targets].reverse(), body, true);
+  assert.equal(enabled.applied, true);
+});

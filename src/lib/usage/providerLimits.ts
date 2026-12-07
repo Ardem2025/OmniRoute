@@ -930,8 +930,8 @@ export function getProviderLimitsSyncIntervalMs(): number {
   return getProviderLimitsSyncIntervalMinutes() * 60 * 1000;
 }
 
-/** Default gap (ms) inserted between two consecutive OAuth quota fetches. */
-const DEFAULT_PROVIDER_LIMITS_SYNC_SPACING_MS = 1500;
+/** Default gap (ms) inserted between consecutive provider-limits fetch batches. */
+const DEFAULT_PROVIDER_LIMITS_SYNC_SPACING_MS = 300;
 
 /**
  * Spacing (ms) applied between consecutive provider-limits fetch batches in a
@@ -1560,11 +1560,8 @@ export async function syncAllProviderLimits(
   const fetchOne = (connection: ProviderConnectionLike) =>
     fetchUsageCacheForSync(connection, source);
 
-  // OAuth connections are processed STRICTLY SEQUENTIALLY (chunk size 1) with a
-  // spacing gap so a single host never bursts simultaneous usage/refresh
-  // requests to the same upstream (anomaly/session-termination guard; see
-  // getProviderLimitsSyncSpacingMs). Local/API-key connections keep their fast
-  // in-chunk concurrent path, spaced BETWEEN chunks (#6916).
+  // Fleet P-8: OAuth connections share the configured concurrency pool with
+  // spacing between chunks (removing strict chunk-size-1 serialization).
   const oauthConnections = connections.filter((c) => c.authType === "oauth");
   const otherConnections = connections.filter((c) => c.authType !== "oauth");
   const spacingMs = getProviderLimitsSyncSpacingMs();
@@ -1580,7 +1577,7 @@ export async function syncAllProviderLimits(
   };
 
   await syncInChunksWithSpacing(otherConnections, concurrency, spacingMs, fetchOne, recordChunk);
-  await syncInChunksWithSpacing(oauthConnections, 1, spacingMs, fetchOne, recordChunk);
+  await syncInChunksWithSpacing(oauthConnections, concurrency, spacingMs, fetchOne, recordChunk);
 
   // Recheck before advertising/persisting deferred results, not just after fetch.
   const currentEntries = currentQuotaBatchEntries(cacheEntries, caches, errors);
