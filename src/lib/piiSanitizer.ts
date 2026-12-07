@@ -61,7 +61,7 @@ interface PIIPattern {
 const PII_PATTERNS: PIIPattern[] = [
   {
     name: "email",
-    regex: /(?<=^|[^A-Za-z0-9])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?=$|[^A-Za-z0-9])/g,
+    regex: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9])/g,
     replacement: "[EMAIL_REDACTED]",
     severity: "medium",
   },
@@ -247,6 +247,9 @@ export function sanitizePII(
 
   for (let priority = 0; priority < activePatterns.length; priority++) {
     const pattern = activePatterns[priority];
+    if (pattern.name === "email" && !text.includes("@")) {
+      continue;
+    }
     pattern.regex.lastIndex = 0;
     let match;
     while ((match = pattern.regex.exec(cleanText)) !== null) {
