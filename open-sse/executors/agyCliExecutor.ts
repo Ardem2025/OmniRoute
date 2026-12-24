@@ -236,9 +236,32 @@ export function replyParts(
       cachedWriteTokens,
       totalTokens,
     } = result.usage;
+    const cacheRead = cachedReadTokens ?? 0;
+    const cacheWrite = cachedWriteTokens ?? 0;
+    const thoughts = thoughtTokens ?? 0;
+    // Live agy acp (1.5.31, 1.6.2) reports disjoint input/cache tokens
+    // (total = input + cachedRead + cachedWrite + output) and includes
+    // thoughtTokens inside outputTokens. Downstream OmniRoute expects
+    // promptTokenCount to include cached tokens and candidatesTokenCount
+    // to exclude thoughtsTokenCount. Guard with totalTokens so inclusive
+    // fixtures or older builds remain unchanged.
+    const isDisjointInput =
+      inputTokens !== undefined &&
+      (cacheRead > 0 || cacheWrite > 0) &&
+      (totalTokens === undefined ||
+        Math.abs(totalTokens - (inputTokens + cacheRead + cacheWrite + (outputTokens ?? 0))) <= 1);
+    const promptTokenCount = isDisjointInput ? inputTokens + cacheRead + cacheWrite : inputTokens;
+    const isInclusiveOutput =
+      outputTokens !== undefined &&
+      thoughts > 0 &&
+      outputTokens >= thoughts &&
+      (totalTokens === undefined ||
+        promptTokenCount === undefined ||
+        Math.abs(totalTokens - (promptTokenCount + outputTokens)) <= 1);
+    const candidatesTokenCount = isInclusiveOutput ? outputTokens - thoughts : outputTokens;
     reply.usageMetadata = {
-      ...(inputTokens !== undefined && { promptTokenCount: inputTokens }),
-      ...(outputTokens !== undefined && { candidatesTokenCount: outputTokens }),
+      ...(promptTokenCount !== undefined && { promptTokenCount }),
+      ...(candidatesTokenCount !== undefined && { candidatesTokenCount }),
       ...(thoughtTokens !== undefined && { thoughtsTokenCount: thoughtTokens }),
       ...(cachedReadTokens !== undefined && { cachedContentTokenCount: cachedReadTokens }),
       ...(cachedWriteTokens !== undefined && { cache_creation_input_tokens: cachedWriteTokens }),

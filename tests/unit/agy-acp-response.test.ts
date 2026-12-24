@@ -110,6 +110,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     const usage = mode === "reported-zero" ? { inputTokens: 0, outputTokens: 0 }
       : mode === "cache-zero" ? { cachedReadTokens: 0, cachedWriteTokens: 0 }
       : mode === "reported-counts" ? { inputTokens: 23, outputTokens: 7, thoughtTokens: 3, cachedReadTokens: 5, cachedWriteTokens: 1, totalTokens: 33 }
+      : mode === "disjoint-continuation" ? { inputTokens: 2283, outputTokens: 13, thoughtTokens: 10, cachedReadTokens: 31792, cachedWriteTokens: 0, totalTokens: 34088 }
+      : mode === "disjoint-cache-write" ? { inputTokens: 1000, outputTokens: 100, thoughtTokens: 40, cachedReadTokens: 5000, cachedWriteTokens: 2000, totalTokens: 8100 }
+      : mode === "inclusive-fresh-thoughts" ? { inputTokens: 33981, outputTokens: 23, thoughtTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 34004 }
+      : mode === "disjoint-no-total" ? { inputTokens: 2000, outputTokens: 500, thoughtTokens: 200, cachedReadTokens: 30000 }
       : mode === "read-only" ? { cachedReadTokens: 5 }
       : mode === "write-only" ? { cachedWriteTokens: 3 }
       : mode === "mixed-cache" ? { cachedReadTokens: 5, cachedWriteTokens: 3 }
@@ -452,6 +456,71 @@ for (const [mode, metadata, usage] of [
       output_tokens: 10,
       cache_read_input_tokens: 5,
       cache_creation_input_tokens: 1,
+    },
+  ],
+  [
+    "disjoint-continuation",
+    {
+      promptTokenCount: 34075,
+      candidatesTokenCount: 3,
+      thoughtsTokenCount: 10,
+      cachedContentTokenCount: 31792,
+      cache_creation_input_tokens: 0,
+      totalTokenCount: 34088,
+    },
+    {
+      input_tokens: 2283,
+      output_tokens: 13,
+      cache_read_input_tokens: 31792,
+      cache_creation_input_tokens: 0,
+    },
+  ],
+  [
+    "disjoint-cache-write",
+    {
+      promptTokenCount: 8000,
+      candidatesTokenCount: 60,
+      thoughtsTokenCount: 40,
+      cachedContentTokenCount: 5000,
+      cache_creation_input_tokens: 2000,
+      totalTokenCount: 8100,
+    },
+    {
+      input_tokens: 3000,
+      output_tokens: 100,
+      cache_read_input_tokens: 5000,
+      cache_creation_input_tokens: 2000,
+    },
+  ],
+  [
+    "inclusive-fresh-thoughts",
+    {
+      promptTokenCount: 33981,
+      candidatesTokenCount: 3,
+      thoughtsTokenCount: 20,
+      cachedContentTokenCount: 0,
+      cache_creation_input_tokens: 0,
+      totalTokenCount: 34004,
+    },
+    {
+      input_tokens: 33981,
+      output_tokens: 23,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+    },
+  ],
+  [
+    "disjoint-no-total",
+    {
+      promptTokenCount: 32000,
+      candidatesTokenCount: 300,
+      thoughtsTokenCount: 200,
+      cachedContentTokenCount: 30000,
+    },
+    {
+      input_tokens: 2000,
+      output_tokens: 500,
+      cache_read_input_tokens: 30000,
     },
   ],
 ] as const) {
